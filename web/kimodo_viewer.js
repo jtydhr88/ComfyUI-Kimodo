@@ -32,7 +32,7 @@ const VIEWER_HTML = `<!DOCTYPE html>
   <span id="frameLabel" style="color:#aaa;font-size:11px;min-width:60px">0/0</span>
 </div>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/" } }
+{ "imports": { "three": "__THREE_BASE_URL__/three/three.module.js", "three/addons/": "__THREE_BASE_URL__/three/" } }
 </script>
 <script type="module">
 import * as THREE from 'three';
@@ -57,6 +57,15 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100);
 camera.position.set(0, 1.5, 4);
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(0, 0.9, 0);
+controls.mouseButtons = {
+    LEFT: THREE.MOUSE.ROTATE,
+    MIDDLE: THREE.MOUSE.PAN,
+    RIGHT: THREE.MOUSE.PAN
+};
+controls.touches = {
+    ONE: THREE.TOUCH.ROTATE_PAN,
+    TWO: THREE.TOUCH.DOLLY_PAN
+};
 controls.update();
 
 let jointMeshes = [];
@@ -86,7 +95,7 @@ function resize() {
 
 function clearScene() {
   jointMeshes.forEach(m => scene.remove(m));
-  boneMeshes.forEach(m => scene.remove(m));
+  boneMeshes.forEach(b => scene.remove(b.mesh));
   jointMeshes = [];
   boneMeshes = [];
 }
@@ -163,6 +172,12 @@ requestAnimationFrame(animate);
 window.addEventListener('message', (e) => {
   if (e.data?.type === 'RESIZE') { resize(); return; }
   if (e.data?.type === 'LOAD_MOTION') {
+    // Stop current animation and clear state
+    playing = false;
+    playBtn.textContent = '▶';
+    currentFrame = 0;
+    lastTime = 0;
+    
     const d = e.data.motionData;
     motionData = {
       joints: new Float32Array(d.joints),
@@ -175,7 +190,7 @@ window.addEventListener('message', (e) => {
 
     buildSkeleton(motionData.numJoints, motionData.parents);
     slider.max = motionData.numFrames - 1;
-    currentFrame = 0;
+    slider.value = 0;
     playing = true;
     playBtn.textContent = '⏸';
     lastTime = performance.now();
@@ -206,6 +221,8 @@ app.registerExtension({
   async beforeRegisterNodeDef(nodeType, nodeData, app) {
     if (nodeData.name !== "Kimodo_Preview3D") return;
 
+    const threeBaseUrl = new URL('.', import.meta.url).href.replace(/\/+$/, '');
+
     const onNodeCreated = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function () {
       const r = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
@@ -217,10 +234,8 @@ app.registerExtension({
       iframe.style.backgroundColor = "#1a1a2e";
       iframe.style.display = "block";
 
-      const blob = new Blob([VIEWER_HTML], { type: "text/html" });
-      const blobUrl = URL.createObjectURL(blob);
-      iframe.src = blobUrl;
-      iframe.addEventListener("load", () => { iframe._blobUrl = blobUrl; });
+      const html = VIEWER_HTML.replace(/__THREE_BASE_URL__/g, threeBaseUrl);
+      iframe.srcdoc = html;
 
       const widget = this.addDOMWidget("preview3d", "KIMODO_3D_PREVIEW", iframe, {
         getValue() { return ""; },
@@ -260,7 +275,6 @@ app.registerExtension({
       const origRemoved = this.onRemoved;
       this.onRemoved = function () {
         ro.disconnect();
-        if (iframe._blobUrl) URL.revokeObjectURL(iframe._blobUrl);
         origRemoved?.apply(this, arguments);
       };
 

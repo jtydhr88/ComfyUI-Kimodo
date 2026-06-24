@@ -58,6 +58,14 @@ from transformers import (
     Qwen2Config,
 )
 
+# Some newer models export tokenizer_config.json with "tokenizer_class": "TokenizersBackend",
+# which doesn't exist in older transformers versions. Register an alias so AutoTokenizer
+# can resolve it at load time.
+import transformers as _transformers
+
+if not hasattr(_transformers, "TokenizersBackend"):
+    _transformers.TokenizersBackend = _transformers.PreTrainedTokenizerFast
+
 logger = logging.getLogger(__name__)
 
 
@@ -146,6 +154,7 @@ class LLM2Vec(nn.Module):
             model = PeftModel.from_pretrained(
                 model,
                 base_model_name_or_path,
+                ignore_mismatched_sizes=True,
             )
             model = model.merge_and_unload()
 
@@ -153,6 +162,7 @@ class LLM2Vec(nn.Module):
             model = PeftModel.from_pretrained(
                 model,
                 peft_model_name_or_path,
+                ignore_mismatched_sizes=True,
             )
             if merge_peft:
                 model = model.merge_and_unload()
